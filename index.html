@@ -47,8 +47,21 @@
   </div>
 
 <script>
-  // Zones: NYZ072 = Manhattan, NYZ176 = Queens
+  // All 6 NYC Zones: Manhattan, Bronx, Staten Island, Brooklyn, Northern Queens, Southern Queens
   const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ073,NYZ074,NYZ075,NYZ176,NYZ178";
+
+  let activeAlerts = [];
+  let currentIndex = 0;
+
+  function getPriority(eventName) {
+    const e = (eventName || "").toLowerCase();
+    if (e.includes("emergency")) return 1;
+    if (e.includes("warning")) return 2;
+    if (e.includes("watch")) return 3;
+    if (e.includes("advisory")) return 4;
+    if (e.includes("statement")) return 5;
+    return 6;
+  }
 
   function formatNYCDate(isoString) {
     if (!isoString) return "";
@@ -65,11 +78,43 @@
 
   function extractWhere(description) {
     if (!description) return "";
-    // Matches "- WHERE..." or "* WHERE..." up to the next bullet section
     const match = description.match(/(?:^|\n)\s*[\*\-]\s*WHERE\.\.\.([\s\S]*?)(?=\n\s*[\*\-]\s*[A-Z]+\.\.\.|\n\n|$)/i);
     if (!match) return "";
-    // Clean up line breaks and trailing period
     return match[1].replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  }
+
+  function renderAlert() {
+    const banner = document.getElementById("banner");
+    const badge = document.getElementById("badge");
+    const headline = document.getElementById("headline");
+
+    if (activeAlerts.length === 0) {
+      banner.style.display = "none";
+      return;
+    }
+
+    if (currentIndex >= activeAlerts.length) currentIndex = 0;
+    const alert = activeAlerts[currentIndex].properties;
+
+    const eventName = alert.event || "WEATHER ADVISORY";
+    const whereText = extractWhere(alert.description);
+    const start = formatNYCDate(alert.onset || alert.effective);
+    const end = formatNYCDate(alert.ends || alert.expires);
+
+    const locationPart = whereText ? ` FOR ${whereText}` : "";
+    let timePart = "";
+    if (start && end) {
+      timePart = ` IN EFFECT ${start} – ${end}`;
+    } else if (end) {
+      timePart = ` IN EFFECT UNTIL ${end}`;
+    }
+
+    badge.textContent = activeAlerts.length > 1
+      ? `NWS NYC ALERT (${currentIndex + 1}/${activeAlerts.length})`
+      : "NWS NYC ALERT";
+
+    headline.textContent = `${eventName}${locationPart}${timePart}`;
+    banner.style.display = "flex";
   }
 
   async function checkAlerts() {
@@ -78,36 +123,37 @@
         headers: { "User-Agent": "RomNYC-LiveCam-Overlay" }
       });
       const data = await res.json();
-      const banner = document.getElementById("banner");
-      const headline = document.getElementById("headline");
 
       if (data.features && data.features.length > 0) {
-        const alert = data.features[0].properties;
-        const eventName = alert.event || "WEATHER ADVISORY";
-        const whereText = extractWhere(alert.description);
-        const start = formatNYCDate(alert.onset || alert.effective);
-        const end = formatNYCDate(alert.ends || alert.expires);
-
-        const locationPart = whereText ? ` FOR ${whereText}` : "";
-        let timePart = "";
-        if (start && end) {
-          timePart = ` IN EFFECT ${start} – ${end}`;
-        } else if (end) {
-          timePart = ` IN EFFECT UNTIL ${end}`;
-        }
-
-        headline.textContent = `${eventName}${locationPart}${timePart}`;
-        banner.style.display = "flex";
+        // Deduplicate by event name and sort by severity (Warnings -> Watches -> Advisories -> Statements)
+        const seen = new Set();
+        activeAlerts = data.features
+          .filter(f => {
+            const ev = f.properties && f.properties.event;
+            if (!ev || seen.has(ev)) return false;
+            seen.add(ev);
+            return true;
+          })
+          .sort((a, b) => getPriority(a.properties.event) - getPriority(b.properties.event));
       } else {
-        banner.style.display = "none";
+        activeAlerts = [];
       }
+
+      currentIndex = 0;
+      renderAlert();
     } catch (e) {
       console.error("NWS check failed:", e);
     }
   }
 
   checkAlerts();
-  setInterval(checkAlerts, 300000); // Re-check every 5 minutes
+  setInterval(checkAlerts, 300000); // Re-check NWS every 5 minutes
+  setInterval(() => {
+    if (activeAlerts.length > 1) {
+      currentIndex = (currentIndex + 1) % activeAlerts.length;
+      renderAlert();
+    }
+  }, 12000); // Rotate every 12 seconds if multiple alerts exist
 </script>
 </body>
 </html>
