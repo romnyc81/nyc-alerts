@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+  #banner {
+    display: none;
+    align-items: center;
+    gap: 14px;
+    background: rgba(185, 28, 28, 0.92);
+    border-left: 8px solid #FACC15;
+    color: #FFFFFF;
+    padding: 14px 20px;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    width: 100%;
+  }
+  #badge {
+    background: #FACC15;
+    color: #111827;
+    font-weight: 800;
+    font-size: 15px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  #headline {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    line-height: 1.25;
+  }
+</style>
+</head>
+<body>
+  <div id="banner">
+    <span id="badge">NWS NYC ALERT</span>
+    <span id="headline"></span>
+  </div>
+
+<script>
+  // Zones: NYZ072 = Manhattan, NYZ176 = Queens
+  const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ176";
+
+  async function checkAlerts() {
+    try {
+      const res = await fetch(API_URL, {
+        headers: { "User-Agent": "RomNYC-LiveCam-Overlay" }
+      });
+      const data = await res.json();
+      const banner = document.getElementById("banner");
+      const headline = document.getElementById("headline");
+
+      if (data.features && data.features.length > 0) {
+        const alert = data.features[0].properties;
+        const text = alert.headline || alert.event;
+        headline.textContent = text;
+        banner.style.display = "flex";
+      } else {
+        banner.style.display = "none";
+      }
+    } catch (e) {
+      console.error("NWS check failed:", e);
+    }
+  }
+
+  checkAlerts();
+  setInterval(checkAlerts, 300000); // Re-check every 5 minutes
+</script>
+</body>
+</html>
