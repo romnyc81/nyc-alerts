@@ -47,16 +47,8 @@
   </div>
 
 <script>
-  // All 5 NYC Zones: Manhattan, Bronx, Staten Island, Brooklyn, Queens
-  const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ073,NYZ074,NYZ075,NYZ176";
-
-  const NYC_BOROUGH_MAP = {
-    "New York (Manhattan)": "Manhattan",
-    "Bronx": "Bronx",
-    "Richmond (Staten Island)": "Staten Island",
-    "Kings (Brooklyn)": "Brooklyn",
-    "Queens": "Queens"
-  };
+  // Zones: NYZ072 = Manhattan, NYZ176 = Queens
+  const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ176";
 
   function formatNYCDate(isoString) {
     if (!isoString) return "";
@@ -71,16 +63,13 @@
     }).replace(",", "");
   }
 
-  function formatAffectedNYC(areaDesc) {
-    if (!areaDesc) return "NYC";
-    const areas = areaDesc.split(";").map(s => s.trim());
-    const matched = areas
-      .filter(a => NYC_BOROUGH_MAP[a])
-      .map(a => NYC_BOROUGH_MAP[a]);
-
-    if (matched.length === 5) return "All 5 NYC Boroughs";
-    if (matched.length > 0) return matched.join(", ");
-    return areaDesc; // Fallback if NWS uses a custom zone name
+  function extractWhere(description) {
+    if (!description) return "";
+    // Matches "- WHERE..." or "* WHERE..." up to the next bullet section
+    const match = description.match(/(?:^|\n)\s*[\*\-]\s*WHERE\.\.\.([\s\S]*?)(?=\n\s*[\*\-]\s*[A-Z]+\.\.\.|\n\n|$)/i);
+    if (!match) return "";
+    // Clean up line breaks and trailing period
+    return match[1].replace(/\s+/g, " ").trim().replace(/\.$/, "");
   }
 
   async function checkAlerts() {
@@ -95,18 +84,19 @@
       if (data.features && data.features.length > 0) {
         const alert = data.features[0].properties;
         const eventName = alert.event || "WEATHER ADVISORY";
-        const areaText = formatAffectedNYC(alert.areaDesc);
+        const whereText = extractWhere(alert.description);
         const start = formatNYCDate(alert.onset || alert.effective);
         const end = formatNYCDate(alert.ends || alert.expires);
 
+        const locationPart = whereText ? ` FOR ${whereText}` : "";
+        let timePart = "";
         if (start && end) {
-          headline.textContent = `${eventName} (${areaText}) IN EFFECT ${start} – ${end}`;
+          timePart = ` IN EFFECT ${start} – ${end}`;
         } else if (end) {
-          headline.textContent = `${eventName} (${areaText}) IN EFFECT UNTIL ${end}`;
-        } else {
-          headline.textContent = `${eventName} (${areaText})`;
+          timePart = ` IN EFFECT UNTIL ${end}`;
         }
 
+        headline.textContent = `${eventName}${locationPart}${timePart}`;
         banner.style.display = "flex";
       } else {
         banner.style.display = "none";
