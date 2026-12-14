@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Today's Five — RomNYC Overlay</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    .card {
+      width: 340px;
+      background: rgba(242, 245, 250, 0.94);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.75);
+    }
+
+    .header {
+      background: linear-gradient(135deg, #1b65d8 0%, #134fb3 100%);
+      color: #ffffff;
+      text-align: center;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: 0.8px;
+      padding: 12px 14px;
+      text-transform: uppercase;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .rows {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .row {
+      background: #ffffff;
+      border-radius: 7px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      text-align: center;
+    }
+
+    .icon {
+      font-size: 13px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .text {
+      color: #1e293b;
+      font-size: 11.5px;
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: 0.25px;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">TODAY'S FIVE</div>
+    <div class="rows">
+      <div class="row">
+        <span class="icon" id="icon-1">🌤️</span>
+        <span class="text" id="row-1">LOADING NYC FORECAST...</span>
+      </div>
+      <div class="row">
+        <span class="icon" id="icon-2">🚗</span>
+        <span class="text" id="row-2">CHECKING ALTERNATE SIDE PARKING...</span>
+      </div>
+      <div class="row">
+        <span class="icon" id="icon-3">🏆</span>
+        <span class="text" id="row-3">LOADING NY PRO SCORES...</span>
+      </div>
+      <div class="row">
+        <span class="icon" id="icon-4">🏟️</span>
+        <span class="text" id="row-4">CHECKING MSG & NY SPORTS...</span>
+      </div>
+      <div class="row">
+        <span class="icon" id="icon-5">🗽</span>
+        <span class="text" id="row-5">LOADING NYC HEADLINES...</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Tracked teams: NYC-area pro teams across NFL, NBA, NHL, MLB, MLS + Buffalo Bills
+    const TRACKED_TEAMS = new Set([
+      "BUF", "NYJ", "NYG",       // NFL
+      "NYK", "BKN",              // NBA
+      "NYR", "NYI", "NJD",       // NHL
+      "NYY", "NYM",              // MLB
+      "NYC", "RBNY"              // MLS
+    ]);
+
+    const SHORT_NAMES = {
+      BUF: "BUF", NYJ: "NYJ", NYG: "NYG",
+      NYK: "KNICKS", BKN: "NETS",
+      NYR: "RANGERS", NYI: "ISLANDERS", NJD: "DEVILS",
+      NYY: "YANKEES", NYM: "METS",
+      NYC: "NYCFC", RBNY: "RED BULLS"
+    };
+
+    const SPORTS_FEEDS = [
+      { league: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" },
+      { league: "NHL", url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard" },
+      { league: "NBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" },
+      { league: "MLB", url: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard" },
+      { league: "MLS", url: "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard" }
+    ];
+
+    function getNYCDateStrings() {
+      const now = new Date();
+      const nyNow = new Date(now.toLocaleString("en-US", { timeZone: "America/New_York" }));
+      const nyYesterday = new Date(nyNow);
+      nyYesterday.setDate(nyNow.getDate() - 1);
+
+      const fmt = (d) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}${m}${day}`;
+      };
+
+      const weekday = nyNow.toLocaleDateString("en-US", { weekday: "long", timeZone: "America/New_York" }).toUpperCase();
+      return { todayStr: fmt(nyNow), yesterdayStr: fmt(nyYesterday), weekday, nyNow };
+    }
+
+    // 1. NYC Weather (NWS OKX Gridpoint for Forest Hills / NYC)
+    async function loadWeather() {
+      try {
+        const res = await fetch("https://api.weather.gov/gridpoints/OKX/36,35/forecast", {
+          headers: { "User-Agent": "RomNYC-TodaysFive-Overlay" }
+        });
+        const data = await res.json();
+        const periods = data.properties.periods;
+        const todayPeriod = periods.find(p => p.isDaytime) || periods[0];
+        const forecast = todayPeriod.shortForecast.toUpperCase();
+        const temp = `${todayPeriod.temperature}°${todayPeriod.temperatureUnit}`;
+
+        let icon = "🌤️";
+        if (forecast.includes("RAIN") || forecast.includes("SHOWER")) icon = "🌧️";
+        else if (forecast.includes("SNOW")) icon = "❄️";
+        else if (forecast.includes("CLOUD")) icon = "☁️";
+        else if (forecast.includes("SUN") || forecast.includes("CLEAR")) icon = "☀️";
+
+        document.getElementById("icon-1").textContent = icon;
+        document.getElementById("row-1").textContent = `${forecast}; HIGH OF ${temp}`;
+      } catch (e) {
+        document.getElementById("row-1").textContent = "NYC FORECAST UNAVAILABLE";
+      }
+    }
+
+    // 2. Alternate Side Parking (NYC ASP API + Sunday rule fallback)
+    async function loadASP() {
+      const { weekday } = getNYCDateStrings();
+      if (weekday === "SUNDAY") {
+        document.getElementById("row-2").textContent = "ALTERNATE SIDE PARKING IS SUSPENDED SUNDAY";
+        return;
+      }
+      try {
+        const res = await fetch("https://the-nyc-asp-api.vercel.app/api/status");
+        const data = await res.json();
+        const statusText = JSON.stringify(data).toUpperCase();
+        if (statusText.includes("SUSPENDED")) {
+          document.getElementById("row-2").textContent = `ALTERNATE SIDE PARKING IS SUSPENDED ${weekday}`;
+        } else {
+          document.getElementById("row-2").textContent = `ALTERNATE SIDE PARKING IS IN EFFECT ${weekday}`;
+        }
+      } catch (e) {
+        document.getElementById("row-2").textContent = `ALTERNATE SIDE PARKING IN EFFECT ${weekday}`;
+      }
+    }
+
+    // 3 & 4. Previous-Day NY Pro Scores + Buffalo Bills (with DEF. & AT MSG formatting)
+    async function loadSports() {
+      const { yesterdayStr, todayStr } = getNYCDateStrings();
+      const finishedGames = [];
+      const upcomingGames = [];
+
+      await Promise.all(SPORTS_FEEDS.map(async (feed) => {
+        try {
+          // Prioritize yesterday's completed scores
+          const yRes = await fetch(`${feed.url}?dates=${yesterdayStr}`);
+          const yData = await yRes.json();
+          for (const ev of (yData.events || [])) {
+            const comp = ev.competitions?.[0];
+            if (!comp) continue;
+            const c1 = comp.competitors[0];
+            const c2 = comp.competitors[1];
+            const a1 = c1.team.abbreviation;
+            const a2 = c2.team.abbreviation;
+
+            if (!TRACKED_TEAMS.has(a1) && !TRACKED_TEAMS.has(a2)) continue;
+
+            if (comp.status?.type?.completed) {
+              const s1 = Number(c1.score);
+              const s2 = Number(c2.score);
+              const winner = s1 >= s2 ? c1 : c2;
+              const loser = s1 >= s2 ? c2 : c1;
+              const wAbbr = winner.team.abbreviation;
+              const lAbbr = loser.team.abbreviation;
+              const wName = SHORT_NAMES[wAbbr] || wAbbr;
+              const lName = SHORT_NAMES[lAbbr] || loser.team.shortDisplayName.toUpperCase();
+              const homeTeam = comp.competitors.find(c => c.homeAway === "home")?.team.abbreviation;
+              const atMsg = (homeTeam === "NYK" || homeTeam === "NYR") ? " AT MSG" : "";
+
+              finishedGames.push({
+                league: feed.league,
+                atMsg,
+                line: `${wName} DEF. ${lName} ${winner.score}-${loser.score}${atMsg}`
+              });
+            }
+          }
+
+          // Fallback: today's scheduled games only if fewer than 2 finished games exist
+          const tRes = await fetch(`${feed.url}?dates=${todayStr}`);
+          const tData = await tRes.json();
+          for (const ev of (tData.events || [])) {
+            const comp = ev.competitions?.[0];
+            if (!comp || comp.status?.type?.completed) continue;
+            const home = comp.competitors.find(c => c.homeAway === "home");
+            const away = comp.competitors.find(c => c.homeAway === "away");
+            if (!home || !away) continue;
+            const hAbbr = home.team.abbreviation;
+            const aAbbr = away.team.abbreviation;
+            if (!TRACKED_TEAMS.has(hAbbr) && !TRACKED_TEAMS.has(aAbbr)) continue;
+
+            const hName = SHORT_NAMES[hAbbr] || home.team.shortDisplayName.toUpperCase();
+            const aName = SHORT_NAMES[aAbbr] || away.team.shortDisplayName.toUpperCase();
+            const timeStr = new Date(ev.date).toLocaleTimeString("en-US", {
+              hour: "numeric",
+              minute: "2-digit",
+              timeZone: "America/New_York"
+            });
+            const venue = (hAbbr === "NYK" || hAbbr === "NYR") ? "AT MSG" : `VS ${hName}`;
+            upcomingGames.push(`${aName} ${venue} TONIGHT (${timeStr})`);
+          }
+        } catch (e) { /* Skip failed league */ }
+      }));
+
+      if (finishedGames.length > 0) {
+        // Put multi-game digest on Row 3, and spotlight MSG / top single game on Row 4
+        const msgGame = finishedGames.find(g => g.atMsg) || finishedGames[0];
+        const remaining = finishedGames.filter(g => g !== msgGame);
+
+        if (remaining.length > 0) {
+          document.getElementById("row-3").textContent = remaining.slice(0, 3).map(g => g.line).join("; ");
+          document.getElementById("row-4").textContent = `${msgGame.line} LAST NIGHT`;
+        } else {
+          document.getElementById("row-3").textContent = `${msgGame.line} LAST NIGHT`;
+          document.getElementById("row-4").textContent = upcomingGames[0] || "NO OTHER NY PRO SCORES YESTERDAY";
+        }
+      } else if (upcomingGames.length > 0) {
+        document.getElementById("row-3").textContent = upcomingGames[0];
+        document.getElementById("row-4").textContent = upcomingGames[1] || "QUIET NIGHT ON THE NY SPORTS SCHEDULE";
+      } else {
+        document.getElementById("row-3").textContent = "NO NY PRO GAMES PLAYED YESTERDAY";
+        document.getElementById("row-4").textContent = "CHECK BACK TOMORROW FOR NY SCORES";
+      }
+    }
+
+    // 5. Positive / Neutral NYC Event or Local Headline (Gothamist / NYC Parks RSS via rss2json)
+    async function loadNYCItem() {
+      const blockedWords = ["SHOOTING", "MURDER", "DEAD", "KILLED", "CRASH", "WAR", "STABBING", "ARREST", "FATAL"];
+      try {
+        const rssUrl = encodeURIComponent("https://gothamist.com/feed");
+        const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${rssUrl}`);
+        const data = await res.json();
+        const safeItem = (data.items || []).find(item => {
+          const title = item.title.toUpperCase();
+          return !blockedWords.some(w => title.includes(w));
+        });
+
+        if (safeItem) {
+          let cleanTitle = safeItem.title.toUpperCase().replace(/\s+/g, " ").trim();
+          if (cleanTitle.length > 68) cleanTitle = cleanTitle.slice(0, 65) + "...";
+          document.getElementById("row-5").textContent = cleanTitle;
+        } else {
+          document.getElementById("row-5").textContent = "LIVE VIEWS OF THE MIDTOWN MANHATTAN SKYLINE";
+        }
+      } catch (e) {
+        document.getElementById("row-5").textContent = "LIVE VIEWS OF THE MIDTOWN MANHATTAN SKYLINE";
+      }
+    }
+
+    function refreshAll() {
+      loadWeather();
+      loadASP();
+      loadSports();
+      loadNYCItem();
+    }
+
+    refreshAll();
+    // Auto-refresh every 30 minutes
+    setInterval(refreshAll, 30 * 60 * 1000);
+  </script>
+</body>
+</html>
