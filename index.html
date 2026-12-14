@@ -47,8 +47,16 @@
   </div>
 
 <script>
-  // Zones: NYZ072 = Manhattan, NYZ176 = Queens
-  const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ176";
+  // All 5 NYC Zones: Manhattan, Bronx, Staten Island, Brooklyn, Queens
+  const API_URL = "https://api.weather.gov/alerts/active?zone=NYZ072,NYZ073,NYZ074,NYZ075,NYZ176";
+
+  const NYC_BOROUGH_MAP = {
+    "New York (Manhattan)": "Manhattan",
+    "Bronx": "Bronx",
+    "Richmond (Staten Island)": "Staten Island",
+    "Kings (Brooklyn)": "Brooklyn",
+    "Queens": "Queens"
+  };
 
   function formatNYCDate(isoString) {
     if (!isoString) return "";
@@ -63,6 +71,18 @@
     }).replace(",", "");
   }
 
+  function formatAffectedNYC(areaDesc) {
+    if (!areaDesc) return "NYC";
+    const areas = areaDesc.split(";").map(s => s.trim());
+    const matched = areas
+      .filter(a => NYC_BOROUGH_MAP[a])
+      .map(a => NYC_BOROUGH_MAP[a]);
+
+    if (matched.length === 5) return "All 5 NYC Boroughs";
+    if (matched.length > 0) return matched.join(", ");
+    return areaDesc; // Fallback if NWS uses a custom zone name
+  }
+
   async function checkAlerts() {
     try {
       const res = await fetch(API_URL, {
@@ -75,15 +95,16 @@
       if (data.features && data.features.length > 0) {
         const alert = data.features[0].properties;
         const eventName = alert.event || "WEATHER ADVISORY";
+        const areaText = formatAffectedNYC(alert.areaDesc);
         const start = formatNYCDate(alert.onset || alert.effective);
         const end = formatNYCDate(alert.ends || alert.expires);
 
         if (start && end) {
-          headline.textContent = `${eventName} IN EFFECT ${start} – ${end}`;
+          headline.textContent = `${eventName} (${areaText}) IN EFFECT ${start} – ${end}`;
         } else if (end) {
-          headline.textContent = `${eventName} IN EFFECT UNTIL ${end}`;
+          headline.textContent = `${eventName} (${areaText}) IN EFFECT UNTIL ${end}`;
         } else {
-          headline.textContent = alert.headline || eventName;
+          headline.textContent = `${eventName} (${areaText})`;
         }
 
         banner.style.display = "flex";
